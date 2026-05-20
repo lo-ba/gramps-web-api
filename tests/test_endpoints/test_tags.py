@@ -20,6 +20,7 @@
 """Tests for the /api/tags endpoints using example_gramps."""
 
 import unittest
+from uuid import uuid4
 
 from . import BASE_URL, get_object_count, get_test_client
 from .util import fetch_header
@@ -39,6 +40,11 @@ from .checks import (
 )
 
 TEST_URL = BASE_URL + "/tags/"
+
+
+def make_handle() -> str:
+    """Create a pseudo-random handle for test objects."""
+    return str(uuid4())
 
 
 class TestTags(unittest.TestCase):
@@ -295,3 +301,109 @@ class TestTagsHandle(unittest.TestCase):
             tag["name"] = original_name
             rv_restore = self.client.put(TEST_URL + handle, json=tag, headers=header)
             self.assertEqual(rv_restore.status_code, 200)
+
+
+class TestTagsApplyByRelationship(unittest.TestCase):
+    """Test cases for relationship-based tag application endpoint."""
+
+    @classmethod
+    def setUpClass(cls):
+        """Test class setup."""
+        cls.client = get_test_client()
+
+    def _create_person(self, first_name: str, surname: str, headers):
+        handle = make_handle()
+        person = {
+            "_class": "Person",
+            "handle": handle,
+            "primary_name": {
+                "_class": "Name",
+                "surname_list": [{"_class": "Surname", "surname": surname}],
+                "first_name": first_name,
+            },
+            "gender": 1,
+        }
+        rv = self.client.post("/api/people/", json=person, headers=headers)
+        self.assertEqual(rv.status_code, 201)
+        return handle
+
+    def _create_family(self, father_handle: str, mother_handle: str, children, headers):
+        family = {
+            "_class": "Family",
+            "handle": make_handle(),
+            "father_handle": father_handle,
+            "mother_handle": mother_handle,
+            "child_ref_list": [{"_class": "ChildRef", "ref": child} for child in children],
+        }
+        rv = self.client.post("/api/families/", json=family, headers=headers)
+        self.assertEqual(rv.status_code, 201)
+
+    def test_apply_tag_relationship_descendants_without_spouses(self):
+        """Tag descendants from seed person excluding spouses by default."""
+        headers = fetch_header(self.client)
+
+        tag_handle = make_handle()
+        rv = self.client.post(
+            "/api/tags/", json={"handle": tag_handle, "name": "FamilyA"}, headers=headers
+        )
+        self.assertEqual(rv.status_code, 201)
+
+        grandparent = self._create_person("Grand", "Line", headers)
+        grandparent_spouse = self._create_person("GrandSpouse", "Line", headers)
+        parent = self._create_person("Parent", "Line", headers)
+        parent_spouse = self._create_person("ParentSpouse", "Line", headers)
+        child = self._create_person("Child", "Line", headers)
+
+        self._create_family(grandparent, grandparent_spouse, [parent], headers)
+        self._create_family(parent, parent_spouse, [child], headers)
+
+        rv = self.client.post(
+            "/api/tags/apply-by-relationship/",
+            json={
+                "tag_handle": tag_handle,
+                "seed_person_handle": parent,
+                "mode": "descendants",
+                "dry_run": False,
+            },
+            headers=headers,
+        )
+        self.assertEqual(rv.status_code, 200)
+        self.assertEqual(rv.json["updated_people"], 2)
+        self.assertEqual(set(rv.json["updated_handles"]), {parent, child})
+
+        rv_parent_spouse = self.client.get(f"/api/people/{parent_spouse}", headers=headers)
+        self.assertEqual(rv_parent_spouse.status_code, 200)
+        self.assertNotIn(tag_handle, rv_parent_spouse.json.get("tag_list", []))
+
+    def test_apply_tag_relationship_descendants_with_spouses_dry_run(self):
+        """Dry run includes spouses and does not mutate person tag lists."""
+        headers = fetch_header(self.client)
+
+        tag_handle = make_handle()
+        rv = self.client.post(
+            "/api/tags/", json={"handle": tag_handle, "name": "FamilyB"}, headers=headers
+        )
+        self.assertEqual(rv.status_code, 201)
+
+        parent = self._create_person("Parent2", "Line", headers)
+        parent_spouse = self._create_person("ParentSpouse2", "Line", headers)
+        child = self._create_person("Child2", "Line", headers)
+        self._create_family(parent, parent_spouse, [child], headers)
+
+        rv = self.client.post(
+            "/api/tags/apply-by-relationship/",
+            json={
+                "tag_handle": tag_handle,
+                "seed_person_handle": parent,
+                "mode": "descendants",
+                "include_spouses": True,
+                "dry_run": True,
+            },
+            headers=headers,
+        )
+        self.assertEqual(rv.status_code, 200)
+        self.assertEqual(set(rv.json["updated_handles"]), {parent, parent_spouse, child})
+
+        rv_seed = self.client.get(f"/api/people/{parent}", headers=headers)
+        self.assertEqual(rv_seed.status_code, 200)
+        self.assertNotIn(tag_handle, rv_seed.json.get("tag_list", []))
