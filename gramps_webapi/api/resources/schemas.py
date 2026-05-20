@@ -1904,6 +1904,46 @@ class RelationshipItemSchema(_Base):
     )
 
 
+class TagApplyByRelationResultSchema(_Base):
+    """Result of applying a tag to a relationship traversal set."""
+
+    tag_handle = fields.Str(metadata={"description": "Handle of the tag applied."})
+    seed_person_handle = fields.Str(
+        metadata={"description": "Seed person handle used for traversal."}
+    )
+    mode = fields.Str(
+        metadata={"description": "Traversal mode: ancestors, descendants, or both."}
+    )
+    include_spouses = fields.Bool(
+        metadata={"description": "Whether spouses were included during traversal."}
+    )
+    max_generations = fields.Int(
+        allow_none=True,
+        metadata={
+            "description": "Optional generation depth limit used during traversal."
+        },
+    )
+    dry_run = fields.Bool(
+        metadata={"description": "If true, no database changes were written."}
+    )
+    visited_people = fields.Int(
+        metadata={"description": "Number of visited person records during traversal."}
+    )
+    target_people = fields.Int(
+        metadata={"description": "Number of people selected as tag targets."}
+    )
+    updated_people = fields.Int(
+        metadata={"description": "Number of people that were newly tagged."}
+    )
+    already_tagged = fields.Int(
+        metadata={"description": "Number of target people that already had the tag."}
+    )
+    updated_handles = fields.List(
+        fields.Str(),
+        metadata={"description": "Sorted list of person handles that were newly tagged."},
+    )
+
+
 class ObjectCountsSchema(_Base):
     """Counts of primary object types in the database."""
 

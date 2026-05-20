@@ -83,7 +83,7 @@ from .resources.reports import (
 from .resources.repositories import RepositoriesResource, RepositoryResource
 from .resources.search import SearchIndexResource, SearchResource
 from .resources.sources import SourceResource, SourcesResource
-from .resources.tags import TagResource, TagsResource
+from .resources.tags import TagApplyByRelationResource, TagResource, TagsResource
 from .resources.tasks import TaskListResource, TaskResource
 from .resources.timeline import (
     FamilyTimelineResource,
@@ -296,6 +296,12 @@ register_endpt(NotesResource, "/notes/", "notes", tags=["Notes"])
 # Tags
 register_endpt(TagResource, "/tags/<string:handle>", "tag", tags=["Tags"])
 register_endpt(TagsResource, "/tags/", "tags", tags=["Tags"])
+register_endpt(
+    TagApplyByRelationResource,
+    "/tags/apply-by-relationship/",
+    "tags_apply_by_relationship",
+    tags=["Tags"],
+)
 # Trees
 register_endpt(TreeResource, "/trees/<string:tree_id>", "tree", tags=["Trees"])
 register_endpt(TreesResource, "/trees/", "trees", tags=["Trees"])
