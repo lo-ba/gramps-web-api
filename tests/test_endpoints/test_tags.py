@@ -407,3 +407,78 @@ class TestTagsApplyByRelationship(unittest.TestCase):
         rv_seed = self.client.get(f"/api/people/{parent}", headers=headers)
         self.assertEqual(rv_seed.status_code, 200)
         self.assertNotIn(tag_handle, rv_seed.json.get("tag_list", []))
+
+    def test_apply_tag_relationship_idempotent_second_run(self):
+        """Applying the same relation tag twice is idempotent."""
+        headers = fetch_header(self.client)
+
+        tag_handle = make_handle()
+        rv = self.client.post(
+            "/api/tags/", json={"handle": tag_handle, "name": "FamilyC"}, headers=headers
+        )
+        self.assertEqual(rv.status_code, 201)
+
+        parent = self._create_person("Parent3", "Line", headers)
+        child = self._create_person("Child3", "Line", headers)
+        spouse = self._create_person("Spouse3", "Line", headers)
+        self._create_family(parent, spouse, [child], headers)
+
+        rv_first = self.client.post(
+            "/api/tags/apply-by-relationship/",
+            json={
+                "tag_handle": tag_handle,
+                "seed_person_handle": parent,
+                "mode": "descendants",
+                "dry_run": False,
+            },
+            headers=headers,
+        )
+        self.assertEqual(rv_first.status_code, 200)
+        self.assertEqual(rv_first.json["updated_people"], 2)
+
+        rv_second = self.client.post(
+            "/api/tags/apply-by-relationship/",
+            json={
+                "tag_handle": tag_handle,
+                "seed_person_handle": parent,
+                "mode": "descendants",
+                "dry_run": False,
+            },
+            headers=headers,
+        )
+        self.assertEqual(rv_second.status_code, 200)
+        self.assertEqual(rv_second.json["updated_people"], 0)
+        self.assertEqual(rv_second.json["already_tagged"], 2)
+
+    def test_apply_tag_relationship_missing_seed_or_tag(self):
+        """Missing seed person or tag handle returns 404."""
+        headers = fetch_header(self.client)
+        existing_person = self._create_person("Seed4", "Line", headers)
+
+        rv_missing_tag = self.client.post(
+            "/api/tags/apply-by-relationship/",
+            json={
+                "tag_handle": "missing-tag-handle",
+                "seed_person_handle": existing_person,
+                "mode": "both",
+            },
+            headers=headers,
+        )
+        self.assertEqual(rv_missing_tag.status_code, 404)
+
+        tag_handle = make_handle()
+        rv = self.client.post(
+            "/api/tags/", json={"handle": tag_handle, "name": "FamilyD"}, headers=headers
+        )
+        self.assertEqual(rv.status_code, 201)
+
+        rv_missing_person = self.client.post(
+            "/api/tags/apply-by-relationship/",
+            json={
+                "tag_handle": tag_handle,
+                "seed_person_handle": "missing-person-handle",
+                "mode": "both",
+            },
+            headers=headers,
+        )
+        self.assertEqual(rv_missing_person.status_code, 404)
